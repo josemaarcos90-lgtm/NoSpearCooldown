@@ -1,0 +1,6 @@
+name: NoSpearCooldown
+version: '${project.version}'
+main: dev.josemarcos.nospearcooldown.NoSpearCooldown
+api-version: '26.1'
+author: JoseMarcos
+description: Remove a espera de recarga da lança ao trocar/pegar.
