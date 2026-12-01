@@ -1,6 +1,11 @@
 package dev.josemarcos.nospearcooldown;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ItemAttributeModifiers;
+import org.bukkit.NamespacedKey;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -14,6 +19,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class NoSpearCooldown extends JavaPlugin implements Listener {
+
+    private static final NamespacedKey FAST_KEY = NamespacedKey.fromString("nospearcooldown:fast_attack");
 
     @Override
     public void onEnable() {
@@ -35,12 +42,39 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
     private static ItemStack fixItem(Player p, ItemStack item) {
         if (!isSpear(item)) return null;
         if (p.hasCooldown(item)) p.setCooldown(item, 0);
+        boolean changed = false;
+
         Float min = item.getData(DataComponentTypes.MINIMUM_ATTACK_CHARGE);
         if (min == null || min > 0f) {
             item.setData(DataComponentTypes.MINIMUM_ATTACK_CHARGE, 0f);
-            return item;
+            changed = true;
         }
-        return null;
+
+        // Velocidade de ataque enorme: a recarga de ataque (que zera ao trocar de item) enche em ~1 tick.
+        ItemAttributeModifiers attrs = item.getData(DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        if (attrs != null) {
+            boolean has = false;
+            for (ItemAttributeModifiers.Entry en : attrs.modifiers()) {
+                if (FAST_KEY.equals(en.modifier().getKey())) {
+                    has = true;
+                    break;
+                }
+            }
+            if (!has) {
+                ItemAttributeModifiers.Builder b = ItemAttributeModifiers.itemAttributes();
+                for (ItemAttributeModifiers.Entry en : attrs.modifiers()) {
+                    b.addModifier(en.attribute(), en.modifier(), en.getGroup(), en.display());
+                }
+                b.addModifier(
+                        Attribute.ATTACK_SPEED,
+                        new AttributeModifier(FAST_KEY, 100.0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.MAINHAND),
+                        EquipmentSlotGroup.MAINHAND);
+                item.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, b.build());
+                changed = true;
+            }
+        }
+
+        return changed ? item : null;
     }
 
     private void fix(Player p) {
