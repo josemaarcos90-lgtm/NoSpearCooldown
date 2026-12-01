@@ -1,0 +1,6 @@
+name: RustlandSpearCooldown
+version: 1.0.0
+main: dev.josemarcos.rustlandspearcooldown.RustlandSpearCooldown
+api-version: '26.1'
+author: JoseMarcos
+description: Permite uma troca imediata para a lança, mantendo a recarga normal após atacar.
