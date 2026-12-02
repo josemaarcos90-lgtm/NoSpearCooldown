@@ -10,7 +10,6 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
-import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlotGroup;
@@ -18,21 +17,32 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Ao trocar para uma lança, a recarga de ataque fica cheia na hora (impulso temporário de velocidade
- * de ataque no jogador). No primeiro golpe o impulso some e a recarga volta ao normal,
- * então usar a lança várias vezes em seguida continua tendo espera.
+ * Ao pegar uma lança, a recarga de ataque enche quase na hora (impulso temporário de velocidade de
+ * ataque no jogador). Quando a recarga cai (= você bateu), o impulso some e a recarga volta ao normal,
+ * então bater várias vezes seguidas continua tendo espera.
+ *
+ * Observação: o golpe da lança que não acerta nada não gera nenhum evento no Bukkit, por isso o golpe
+ * é detectado pela queda da recarga de ataque do jogador, e não por evento.
  */
 public final class NoSpearCooldown extends JavaPlugin implements Listener {
 
     private static final NamespacedKey FAST_KEY = NamespacedKey.fromString("nospearcooldown:fast_attack");
 
-    /** Jogadores que acabaram de pegar a lança e ainda não bateram. */
-    private final Set<UUID> armed = new HashSet<>();
+    /** Bônus de velocidade de ataque do impulso (a recarga enche em poucos ticks). */
+    private static final double BOOST = 5.0;
+
+    /**
+     * Jogadores com impulso ativo. Valor false = ainda esperando a recarga encher;
+     * true = recarga cheia, a próxima queda dela significa que o jogador bateu.
+     */
+    private final Map<UUID, Boolean> armed = new HashMap<>();
     /** Jogadores que estavam com lança na mão no tick anterior. */
     private final Set<UUID> holding = new HashSet<>();
 
@@ -64,7 +74,7 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
         boolean spear = isSpear(main);
 
         if (spear) {
-            // limpa alterações da versão anterior do plugin (carga mínima 0 e +100 de velocidade no item)
+            // limpa alterações de versões anteriores do plugin (carga mínima 0 e velocidade extra no item)
             if (cleanup(main)) p.getInventory().setItemInMainHand(main);
 
             if (holding.add(id)) {
@@ -75,15 +85,24 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
             armed.remove(id);
         }
 
-        if (spear && armed.contains(id)) {
+        Boolean ready = armed.get(id);
+        if (spear && ready != null) {
             boost(p);
+            float strength = p.getCooledAttackStrength(0f);
+            if (!ready) {
+                if (strength >= 1f) armed.put(id, true);
+            } else if (strength < 1f) {
+                // a recarga caiu: o jogador bateu. Tira o impulso, a espera normal começa agora.
+                armed.remove(id);
+                unboost(p);
+            }
         } else {
             unboost(p);
         }
     }
 
     private void arm(Player p) {
-        armed.add(p.getUniqueId());
+        armed.put(p.getUniqueId(), false);
         ItemStack main = p.getInventory().getItemInMainHand();
         if (isSpear(main) && p.hasCooldown(main)) p.setCooldown(main, 0);
     }
@@ -94,7 +113,7 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
         for (AttributeModifier m : a.getModifiers()) {
             if (FAST_KEY.equals(m.getKey())) return;
         }
-        a.addModifier(new AttributeModifier(FAST_KEY, 100.0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY));
+        a.addModifier(new AttributeModifier(FAST_KEY, BOOST, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlotGroup.ANY));
     }
 
     private static void unboost(Player p) {
@@ -105,7 +124,7 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
         }
     }
 
-    /** Desfaz o que a versão anterior gravava no item. Devolve true se mudou algo. */
+    /** Desfaz o que versões anteriores gravavam no item. Devolve true se mudou algo. */
     private static boolean cleanup(ItemStack item) {
         boolean changed = false;
 
@@ -143,21 +162,9 @@ public final class NoSpearCooldown extends JavaPlugin implements Listener {
         Player p = e.getPlayer();
         ItemStack next = p.getInventory().getItem(e.getNewSlot());
         if (isSpear(next)) {
-            armed.add(p.getUniqueId());
+            armed.put(p.getUniqueId(), false);
             if (p.hasCooldown(next)) p.setCooldown(next, 0);
         }
-    }
-
-    /** Primeiro golpe com a lança: tira o impulso no tick seguinte (depois do ataque ser processado). */
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void onSwing(PlayerAnimationEvent e) {
-        Player p = e.getPlayer();
-        UUID id = p.getUniqueId();
-        if (!armed.contains(id)) return;
-        getServer().getScheduler().runTask(this, () -> {
-            armed.remove(id);
-            unboost(p);
-        });
     }
 
     @EventHandler
